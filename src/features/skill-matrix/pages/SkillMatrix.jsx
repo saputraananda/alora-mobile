@@ -38,6 +38,8 @@ export default function SkillMatrix() {
   const [employee, setEmployee] = useState(null);
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState('role');
+  // Kosong = semua cabang LO. Pilihan hanya tampil bila LO punya lebih dari satu cabang.
+  const [outletId, setOutletId] = useState('');
   const [scores, setScores] = useState(new Map());
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -53,13 +55,27 @@ export default function SkillMatrix() {
       .catch((err) => setError(err.response?.data?.message || 'Gagal memuat skill matrix'));
   }, []);
 
-  const loadEmployees = useCallback((positionId, nextScope) => {
-    setEmployees([]);
-    return skillApi
-      .get('/skill-matrix/employees', { params: { position_id: positionId, scope: nextScope } })
-      .then((res) => setEmployees(res.data.data))
-      .catch((err) => setError(err.response?.data?.message || 'Gagal memuat karyawan'));
-  }, []);
+  const loadPositions = (nextOutletId) =>
+    skillApi
+      .get('/skill-matrix/positions', { params: nextOutletId ? { outlet_id: nextOutletId } : {} })
+      .then((res) => setPositions(res.data.data))
+      .catch((err) => setError(err.response?.data?.message || 'Gagal memuat posisi'));
+
+  const chooseOutlet = (nextOutletId) => {
+    setOutletId(nextOutletId);
+    loadPositions(nextOutletId);
+  };
+
+  const loadEmployees = useCallback(
+    (positionId, nextScope) => {
+      setEmployees([]);
+      return skillApi
+        .get('/skill-matrix/employees', { params: { position_id: positionId, scope: nextScope, ...(outletId ? { outlet_id: outletId } : {}) } })
+        .then((res) => setEmployees(res.data.data))
+        .catch((err) => setError(err.response?.data?.message || 'Gagal memuat karyawan'));
+    },
+    [outletId]
+  );
 
   const choosePosition = (p) => {
     setPosition(p);
@@ -95,6 +111,10 @@ export default function SkillMatrix() {
       setError(err.response?.data?.message || 'Gagal memuat penilaian terakhir');
     }
   };
+
+  const multiOutlet = (access?.outlets.length ?? 0) > 1;
+  const outletName = access?.outlets.find((o) => String(o.id) === outletId)?.name;
+  const whereLabel = outletName ?? 'cabangmu';
 
   const indicatorIds = useMemo(() => position?.categories.flatMap((c) => c.indicators.map((i) => i.id)) ?? [], [position]);
   const missing = indicatorIds.filter((id) => !scores.has(id)).length;
@@ -168,6 +188,23 @@ export default function SkillMatrix() {
 
         {access?.is_lo && step === 1 && (
           <>
+            {multiOutlet && (
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih cabang">
+                {[['', 'Semua cabang'], ...access.outlets.map((o) => [String(o.id), o.name])].map(([value, label]) => (
+                  <button
+                    key={value || 'all'}
+                    type="button"
+                    aria-pressed={outletId === value}
+                    onClick={() => chooseOutlet(value)}
+                    className={`rounded-full border px-3.5 py-1.5 text-[12px] font-bold transition ${
+                      outletId === value ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-200 bg-white text-slate-600'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             <h2 className="text-xs font-black tracking-wider uppercase text-slate-500 px-1">1. Pilih posisi</h2>
             {positions.length === 0 && <div className={`${cardCls} text-center text-[12px] text-slate-400`}>Belum ada posisi skill matrix</div>}
             {positions.map((p) => (
@@ -175,7 +212,7 @@ export default function SkillMatrix() {
                 <span className="min-w-0">
                   <span className="block text-[14px] font-bold text-slate-800">{p.name}</span>
                   <span className="block text-[11px] text-slate-400 mt-0.5">
-                    {p.people_count} orang di cabangmu
+                    {p.people_count} orang di {whereLabel}
                     {!p.ready && <span className="text-amber-600 font-semibold"> · Indikator belum diisi</span>}
                   </span>
                 </span>
@@ -219,8 +256,8 @@ export default function SkillMatrix() {
             )}
             <p className="text-[11px] text-slate-400 px-1">
               {position.role_key && scope === 'role'
-                ? `Karyawan ${position.name} di cabangmu, sesuai data terbaru.`
-                : 'Semua nama di cabangmu, tidak dibatasi bagian.'}
+                ? `Karyawan ${position.name} di ${whereLabel}, sesuai data terbaru.`
+                : `Semua nama di ${whereLabel}, tidak dibatasi bagian.`}
             </p>
             {employees.length === 0 && (
               <div className={`${cardCls} text-center text-[12px] text-slate-400`}>Tidak ada karyawan di bagian ini</div>
@@ -234,7 +271,17 @@ export default function SkillMatrix() {
               >
                 <span className="min-w-0">
                   <span className="block text-[13.5px] font-bold text-slate-800 truncate">{e.full_name}</span>
-                  <span className="block text-[11px] text-slate-400 truncate">{roleLabel(e.role)}</span>
+                  <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                    <span className="truncate">
+                      {roleLabel(e.role)}
+                      {multiOutlet && e.outlet_name ? ` · ${e.outlet_name}` : ''}
+                    </span>
+                    {position.role_key && e.role !== position.role_key && (
+                      <span className="flex-shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                        Skill tambahan
+                      </span>
+                    )}
+                  </span>
                 </span>
                 {e.last_assessment ? (
                   <span className="flex flex-col items-end flex-shrink-0">
@@ -283,6 +330,10 @@ export default function SkillMatrix() {
                             {value}
                           </button>
                         ))}
+                      </div>
+                      <div className="mt-1.5 flex justify-between text-[10.5px] font-semibold text-slate-400">
+                        <span>1 = Sangat kurang</span>
+                        <span>4 = Sangat baik</span>
                       </div>
                     </li>
                   ))}

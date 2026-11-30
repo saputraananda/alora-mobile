@@ -1,5 +1,6 @@
 import { academyPool, mainPool, myWaschenPool } from '../../db/pool.js';
 import { computeSkillScore } from './skillScore.js';
+import { resolveOutletIds } from './outletFilter.js';
 
 // Yang dinilai hanya karyawan Waschen (sama dengan WASCHEN_COMPANY_ID di waschen-mobile).
 const WASCHEN_COMPANY_ID = 5;
@@ -42,6 +43,24 @@ async function requireLo(req, res) {
   return outletIds;
 }
 
+/** Seperti requireLo, tetapi menyempitkan ke satu cabang bila ?outlet_id dikirim. Cabang yang bukan milik LO ditolak. */
+async function requireLoScope(req, res) {
+  const allIds = await requireLo(req, res);
+  if (!allIds) return null;
+  const outletIds = resolveOutletIds(allIds, req.query.outlet_id);
+  if (!outletIds) {
+    res.status(403).json({ success: false, message: 'Cabang itu bukan cabangmu' });
+    return null;
+  }
+  return outletIds;
+}
+
+async function getOutletNames(outletIds) {
+  if (!outletIds.length) return new Map();
+  const [outlets] = await myWaschenPool.query('SELECT id, name FROM mst_outlet WHERE id IN (?)', [outletIds]);
+  return new Map(outlets.map((o) => [o.id, o.name]));
+}
+
 export const getAccess = async (req, res) => {
   try {
     const outletIds = await getLoOutletIds(req.employeeId);
@@ -58,7 +77,7 @@ export const getAccess = async (req, res) => {
 /** Semua posisi aktif, termasuk yang indikatornya belum diisi HR, beserta jumlah orangnya di cabang LO. */
 export const getPositions = async (req, res) => {
   try {
-    const outletIds = await requireLo(req, res);
+    const outletIds = await requireLoScope(req, res);
     if (!outletIds) return;
     const employees = await getOutletEmployees(outletIds);
     const [positions] = await academyPool.query(
@@ -98,7 +117,7 @@ export const getPositions = async (req, res) => {
  */
 export const getEmployees = async (req, res) => {
   try {
-    const outletIds = await requireLo(req, res);
+    const outletIds = await requireLoScope(req, res);
     if (!outletIds) return;
 
     const positionId = Number(req.query.position_id) || 0;
@@ -117,10 +136,15 @@ export const getEmployees = async (req, res) => {
         )
       : [[]];
     const latestByEmployee = new Map(latest.map((l) => [l.employee_id, l]));
+    const outletNames = await getOutletNames(outletIds);
 
     res.json({
       success: true,
-      data: employees.map((e) => ({ ...e, last_assessment: latestByEmployee.get(e.employee_id) ?? null })),
+      data: employees.map((e) => ({
+        ...e,
+        outlet_name: outletNames.get(e.outlet_id) ?? null,
+        last_assessment: latestByEmployee.get(e.employee_id) ?? null,
+      })),
     });
   } catch (err) {
     console.error('[skill-matrix] getEmployees error:', err);
