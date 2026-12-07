@@ -8,6 +8,7 @@ import {
 } from '../utils/lemburRoClient.js';
 import { getAuthToken } from '../../../utils/authSession.js';
 import { getDefaultCutoff } from '../../../utils/cutoffPeriod.js';
+import { hoursToHM } from '../../../utils/formatDuration.js';
 import PageHeaderRefreshButton from '../../../components/PageHeaderRefreshButton.jsx';
 
 const api = axios.create({ baseURL: '/api' });
@@ -74,7 +75,7 @@ function LemburRoCard({ item, onCancel, onEdit }) {
         <div className="flex-1 min-w-0">
           <div className="text-[13px] font-bold" style={{ color: LEMBUR_META.color }}>{LEMBUR_META.label}</div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            {item.start_time} – {item.end_time} · {item.duration_hours} jam
+            {item.start_time} – {item.end_time} · {hoursToHM(item.duration_hours)}
           </div>
         </div>
         <StatusBadge status={item.status} />
@@ -482,7 +483,7 @@ export default function LemburRo() {
               </div>
 
               <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-[12px] text-slate-600">
-                Durasi: <b>{durationPreview != null ? `${durationPreview} jam` : '—'}</b>
+                Durasi: <b>{durationPreview != null ? hoursToHM(durationPreview) : '—'}</b>
               </div>
 
               <div>

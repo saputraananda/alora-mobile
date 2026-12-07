@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   formatLocationDetectedLabel,
 } from '../utils/attendanceModeClient.js';
+import { hoursToHM } from '../../../utils/formatDuration.js';
 
 /**
  * Intent modal after check-in photo:
@@ -51,8 +52,10 @@ function AttendanceIntentForm({
   const [lateCategory, setLateCategory] = useState('');
   const [lateReason, setLateReason] = useState('');
   const [outsideNote, setOutsideNote] = useState('');
+  const [deductOvertime, setDeductOvertime] = useState(false);
 
   const needsLate = !lockedMode && !blockedOffDay && Boolean(punchContext.is_late);
+  const canChooseDeduct = needsLate && Boolean(punchContext.can_choose_overtime_deduct);
   const needsOutsideNote = !lockedMode && !blockedOffDay && Boolean(punchContext.outside_note_required);
   const locLabel = needsOutsideNote
     ? (punchContext.location_name || 'Sedang di luar')
@@ -79,6 +82,7 @@ function AttendanceIntentForm({
           late_reason: lateReason.trim(),
         }
         : {}),
+      ...(canChooseDeduct ? { deduct_overtime: deductOvertime } : {}),
       ...(needsOutsideNote ? { outside_note: outsideNote.trim() } : {}),
     });
   };
@@ -218,6 +222,44 @@ function AttendanceIntentForm({
               {lateReason.trim().length > 0 && lateReason.trim().length < 5 && (
                 <p className="mt-1 text-[11px] text-amber-700">Minimal 5 karakter</p>
               )}
+            </div>
+          </div>
+        )}
+
+        {canChooseDeduct && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 space-y-3">
+            <div>
+              <div className="text-[12.5px] font-bold text-slate-800">Potong saldo lembur?</div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Terlambat 09:00 ke atas bisa ditutup dengan saldo lembur. Pilihan ini tidak wajib.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDeductOvertime(false)}
+                className={`rounded-xl border px-3 py-2.5 text-left text-[12px] font-bold transition ${
+                  !deductOvertime
+                    ? 'border-slate-800 bg-slate-800 text-white'
+                    : 'border-slate-200 bg-white text-slate-800'
+                }`}
+              >
+                Tidak, jangan potong
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeductOvertime(true)}
+                className={`rounded-xl border px-3 py-2.5 text-left text-[12px] font-bold transition ${
+                  deductOvertime
+                    ? 'border-slate-800 bg-slate-800 text-white'
+                    : 'border-slate-200 bg-white text-slate-800'
+                }`}
+              >
+                Ya, potong {hoursToHM(punchContext.hours_needed)}
+                <span className="block text-[10.5px] font-medium opacity-80">
+                  Saldo tersedia {hoursToHM(punchContext.overtime_usable_hours)}
+                </span>
+              </button>
             </div>
           </div>
         )}

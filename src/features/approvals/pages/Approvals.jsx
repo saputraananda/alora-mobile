@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useDocumentTitle } from '../../../hooks/useDocumentTitle.js';
 import { getAuthToken } from '../../../utils/authSession.js';
 import { formatLeaveDateLabel } from '../../../utils/leaveDateLabel.js';
+import { hoursToHM } from '../../../utils/formatDuration.js';
 import PageHeaderRefreshButton from '../../../components/PageHeaderRefreshButton.jsx';
 
 const api = axios.create({ baseURL: '/api' });
@@ -252,7 +253,7 @@ export default function Approvals() {
                         Akumulasi periode{periodLabel ? ` ${periodLabel}` : ''}
                       </div>
                       <p className="text-[12px] text-slate-600 leading-relaxed">
-                        {Number(item.approved_period_hours) || 0} jam
+                        {hoursToHM(Number(item.approved_period_hours) || 0)}
                       </p>
                     </div>
                   ) : null}

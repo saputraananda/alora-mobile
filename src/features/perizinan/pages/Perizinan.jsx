@@ -17,6 +17,7 @@ import {
 import { getAuthToken } from '../../../utils/authSession.js';
 import { getDefaultCutoff } from '../../../utils/cutoffPeriod.js';
 import { formatLeaveDateLabel } from '../../../utils/leaveDateLabel.js';
+import { hoursToHM } from '../../../utils/formatDuration.js';
 import PageHeaderRefreshButton from '../../../components/PageHeaderRefreshButton.jsx';
 
 const api = axios.create({
@@ -105,9 +106,9 @@ const DURATION_LABEL = {
 function formatFundingChips(item) {
   if (item.leave_type !== 'izin') return null;
   const chips = [];
-  if (Number(item.funding_ro_hours) > 0) chips.push(`RO ${item.funding_ro_hours}j`);
-  if (Number(item.funding_overtime_hours) > 0) chips.push(`Lembur ${item.funding_overtime_hours}j`);
-  if (Number(item.funding_unpaid_hours) > 0) chips.push(`Unpaid ${item.funding_unpaid_hours}j`);
+  if (Number(item.funding_ro_hours) > 0) chips.push(`RO ${hoursToHM(item.funding_ro_hours)}`);
+  if (Number(item.funding_overtime_hours) > 0) chips.push(`Lembur ${hoursToHM(item.funding_overtime_hours)}`);
+  if (Number(item.funding_unpaid_hours) > 0) chips.push(`Unpaid ${hoursToHM(item.funding_unpaid_hours)}`);
   return chips;
 }
 
@@ -874,14 +875,14 @@ function compressImageFile(file, maxWidth = 1600, quality = 0.82) {
 
               {(durationType === 'full_day' && isMultiDayRange && previewDurationHours > 0) && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-[12px] text-slate-600">
-                  Total {previewDurationHours} jam (hari kerja dalam rentang)
+                  Total {hoursToHM(previewDurationHours)} (hari kerja dalam rentang)
                 </div>
               )}
 
               {(durationType === 'full_day' && !isMultiDayRange && workHoursPreview) && (
                 <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-[12px] text-slate-600">
                   Jam kerja: {workHoursPreview.start_time}–{workHoursPreview.end_time}
-                  {previewDurationHours > 0 && ` (${previewDurationHours} jam)`}
+                  {previewDurationHours > 0 && ` (${hoursToHM(previewDurationHours)})`}
                 </div>
               )}
 
@@ -913,7 +914,7 @@ function compressImageFile(file, maxWidth = 1600, quality = 0.82) {
                   <div>
                     <p className="text-[13px] font-bold text-blue-900">Sumber izin</p>
                     <p className="text-[11px] text-blue-700 mt-0.5">
-                      Saldo RO: {fundingBalances?.replace_off_hours ?? '…'} jam · Lembur: {fundingBalances?.overtime_hours ?? '…'} jam
+                      Saldo RO: {fundingBalances?.replace_off_hours != null ? hoursToHM(fundingBalances.replace_off_hours) : '…'} · Lembur: {fundingBalances?.overtime_hours != null ? hoursToHM(fundingBalances.overtime_hours) : '…'}
                     </p>
                     <p className="text-[11px] text-blue-700 mt-1">
                       Pilih satu sumber berbayar. Sisa jam otomatis jadi Unpaid. RO dan Lembur tidak bisa digabung.
@@ -950,7 +951,7 @@ function compressImageFile(file, maxWidth = 1600, quality = 0.82) {
                           />
                           {opt.label}
                           {opt.key === 'replace_off' && disabled && durationType === 'full_day' && roBalanceNum > 0 && (
-                            <span className="text-[10px] text-blue-500">(min {roFullDayMin}j)</span>
+                            <span className="text-[10px] text-blue-500">(min {hoursToHM(roFullDayMin)})</span>
                           )}
                         </label>
                       );
@@ -958,18 +959,18 @@ function compressImageFile(file, maxWidth = 1600, quality = 0.82) {
                   </div>
                   {showRoGateHint && (
                     <p className="text-[11px] text-amber-800">
-                      Saldo RO minimal {roFullDayMin} jam
+                      Saldo RO minimal {hoursToHM(roFullDayMin)}
                       {isMultiDayRange
                         ? ' (jumlah hari kerja dalam rentang)'
                         : ` (${isSaturdayClient(startDate) ? 'Sabtu' : 'Sen–Jum'})`}
-                      {' '}untuk izin seharian. Saldo Anda: {roBalanceNum} jam.
+                      {' '}untuk izin seharian. Saldo Anda: {hoursToHM(roBalanceNum)}.
                     </p>
                   )}
                   {fundingPreview && previewDurationHours > 0 && (
                     <div className="text-[11px] text-blue-800 space-y-0.5 border-t border-blue-200 pt-2">
-                      <div>Potong RO: {fundingPreview.funding_ro_hours} jam</div>
-                      <div>Potong Lembur: {fundingPreview.funding_overtime_hours} jam</div>
-                      <div>Unpaid: {fundingPreview.funding_unpaid_hours} jam</div>
+                      <div>Potong RO: {hoursToHM(fundingPreview.funding_ro_hours)}</div>
+                      <div>Potong Lembur: {hoursToHM(fundingPreview.funding_overtime_hours)}</div>
+                      <div>Unpaid: {hoursToHM(fundingPreview.funding_unpaid_hours)}</div>
                     </div>
                   )}
                 </div>

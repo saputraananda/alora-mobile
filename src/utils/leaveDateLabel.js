@@ -1,4 +1,6 @@
-const MONTH_SHORT_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+import { hoursToHM } from './formatDuration.js';
+
+const MONTH_SHORT_ID =['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
 function parseYmd(str) {
   const parts = String(str || '').slice(0, 10).split('-').map(Number);
@@ -39,7 +41,7 @@ export function formatLeaveDateLabel(item) {
   const et = formatHm(item?.end_time);
   if (!st || !et) return range;
   if (item?.leave_duration_hours != null) {
-    return `${range} · ${st}–${et} (${Number(item.leave_duration_hours)} jam)`;
+    return `${range} · ${st}–${et} (${hoursToHM(item.leave_duration_hours)})`;
   }
   return `${range} · ${st}–${et}`;
 }

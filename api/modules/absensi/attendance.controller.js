@@ -18,6 +18,7 @@ import {
 import { isAttendanceOffDay, isSundayOpenForEmployee } from '../../shared/utils/attendanceDayRules.js';
 import { getOvertimeUsableBalance, getReplaceOffUsableBalance, appendOvertimeLedger } from '../perizinan/utils/ledgerService.js';
 import { getEmployeeDayContext, getEmployeeMonthFinalStatuses } from './utils/attendanceStatusResolver.js';
+import { canChooseLateOvertimeDeduct, lateHoursNeeded } from './utils/lateOvertimeRules.js';
 import {
   assertModeAllowedForDay,
   assertModeReasonRequired,
@@ -382,7 +383,7 @@ export const getPunchContext = async (req, res) => {
       : computeLateInfoFromClockIn(new Date(), today, toleranceTime, startTime);
 
     const lateMinutes = lateInfo.isLate ? Math.max(0, Number(lateInfo.lateMinutes) || 0) : 0;
-    const hoursNeeded = lateMinutes > 0 ? Math.round((lateMinutes / 60) * 100) / 100 : 0;
+    const hoursNeeded = lateHoursNeeded(lateMinutes);
     const overtimeUsable = await getOvertimeUsableBalance(req.employeeId, today);
     const canCompensateOvertime = overtimeUsable >= hoursNeeded && hoursNeeded > 0;
 
@@ -407,6 +408,10 @@ export const getPunchContext = async (req, res) => {
       hours_needed: hoursNeeded,
       overtime_usable_hours: overtimeUsable,
       can_compensate_overtime: canCompensateOvertime,
+      can_choose_overtime_deduct: canChooseLateOvertimeDeduct({
+        lateMinutes,
+        usableOvertimeHours: overtimeUsable,
+      }),
       late_tolerance_iso: toleranceTime.toISOString(),
     });
   } catch (error) {
@@ -637,16 +642,17 @@ export const checkInAttendance = async (req, res) => {
       );
     }
 
+    let overtimeDeducted = false;
     if (lateFields.lateMinutes && Number(lateFields.lateMinutes) > 0) {
       const lateM = Number(lateFields.lateMinutes);
-      const hoursNeeded = Math.round((lateM / 60) * 100) / 100;
+      const hoursNeeded = lateHoursNeeded(lateM);
       const rawDeduct = req.body?.deduct_overtime;
       const deductOvertime = rawDeduct === true || rawDeduct === 'true' || rawDeduct === '1';
 
-      const usableOvertime = await getOvertimeUsableBalance(employeeId, today);
-      const hasEnoughOvertime = usableOvertime >= hoursNeeded && hoursNeeded > 0;
+      // Opt-in: hanya dipotong bila karyawan memilih dan aturan (telat >= 60 menit, saldo cukup) terpenuhi.
+      const usableOvertime = deductOvertime ? await getOvertimeUsableBalance(employeeId, today) : 0;
 
-      if (deductOvertime && hasEnoughOvertime) {
+      if (deductOvertime && canChooseLateOvertimeDeduct({ lateMinutes: lateM, usableOvertimeHours: usableOvertime })) {
         await appendOvertimeLedger({
           employeeId,
           attendanceId,
@@ -665,16 +671,7 @@ export const checkInAttendance = async (req, res) => {
            WHERE id = ?`,
           [hoursNeeded, attendanceId]
         );
-      } else if (!hasEnoughOvertime) {
-        await aloraMobilePool.query(
-          `UPDATE tr_worker_attendance
-           SET is_late_waived = 0,
-               late_compensation_type = 'pending_overtime',
-               late_compensation_hours = ?,
-               updated_at = NOW()
-           WHERE id = ?`,
-          [hoursNeeded, attendanceId]
-        );
+        overtimeDeducted = true;
       }
     }
 
@@ -685,6 +682,7 @@ export const checkInAttendance = async (req, res) => {
     return res.status(201).json({
       message: 'Absen masuk berhasil',
       attendance: serializeAttendance(inserted),
+      overtime_deducted: overtimeDeducted,
     });
   } catch (error) {
     const status = error.statusCode || 500;
