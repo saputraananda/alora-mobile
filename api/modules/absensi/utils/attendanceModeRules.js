@@ -129,3 +129,7 @@ export function approvalStatusLabel(status) {
 
 export const OFF_DAY_MESSAGE =
   'Hari ini libur. Absensi Harian/WFA tidak tersedia. Jika Anda bekerja, pilih Ini WOD — jam disetujui masuk saldo Replace Off.';
+
+// Darurat: database utama down, data absen masuk hari itu hilang. Berlaku satu tanggal saja.
+export const CHECKOUT_WITHOUT_CHECKIN_DATE = '2026-12-14';
+export const isCheckoutWithoutCheckinDate = (date) => date === CHECKOUT_WITHOUT_CHECKIN_DATE;

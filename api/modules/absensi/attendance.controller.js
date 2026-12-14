@@ -30,6 +30,7 @@ import {
   OFF_DAY_MESSAGE,
   resolveSuggestedMode,
   validateTodoItems,
+  isCheckoutWithoutCheckinDate,
 } from './utils/attendanceModeRules.js';
 import {
   applyWodLedgerFromAttendance,
@@ -451,6 +452,7 @@ export const getDayContext = async (req, res) => {
       date: today,
       attendance: serializeAttendance(ctx.attendance),
       is_off_day: ctx.is_off_day,
+      allow_checkout_without_checkin: isCheckoutWithoutCheckinDate(today) && (!ctx.is_off_day || Boolean(approvedRequest)),
       final_status: ctx.final_status,
       active_session: activeSession || null,
       approved_mode_request: approvedRequest
@@ -578,6 +580,10 @@ export const checkInAttendance = async (req, res) => {
     if (existing?.clock_in) {
       return res.status(409).json({ message: 'Anda sudah melakukan absen masuk hari ini' });
     }
+    // Mencegah jam masuk lebih lambat dari jam keluar.
+    if (existing?.clock_out) {
+      return res.status(409).json({ message: 'Absen keluar hari ini sudah tercatat. Jam masuk diisi oleh HR.' });
+    }
 
     const saved = await savePhoto(employeeId, today, 'foto_masuk', req.file);
 
@@ -702,16 +708,27 @@ export const checkOutAttendance = async (req, res) => {
       return res.status(422).json({ message: 'Foto keluar wajib dilampirkan' });
     }
 
-    const existing = await getTodayRow(employeeId);
+    let existing = await getTodayRow(employeeId);
+    const hasClockIn = Boolean(existing?.clock_in);
 
-    if (!existing?.clock_in) {
-      return res.status(409).json({ message: 'Anda belum absen masuk hari ini' });
-    }
-    if (existing.clock_out) {
+    if (existing?.clock_out) {
       return res.status(409).json({ message: 'Anda sudah melakukan absen keluar hari ini' });
     }
+    if (!hasClockIn && !isCheckoutWithoutCheckinDate(today)) {
+      return res.status(409).json({ message: 'Anda belum absen masuk hari ini' });
+    }
 
-    const mode = existing.attendance_mode || ATTENDANCE_MODES.REGULAR;
+    let approvedRequest = null;
+    if (!hasClockIn) {
+      approvedRequest = await getApprovedRequestForDate(employeeId, today);
+      if (!approvedRequest && await isAttendanceOffDay(employeeId, today)) {
+        return res.status(422).json({
+          message: 'Hari ini libur. Ajukan WOD di tab WOD dan tunggu persetujuan sebelum absen.',
+        });
+      }
+    }
+
+    const mode = existing?.attendance_mode || approvedRequest?.request_type || ATTENDANCE_MODES.REGULAR;
     const isRegularPunch = mode === ATTENDANCE_MODES.REGULAR;
     const { lat, lng, locationName, insideRadius } = await resolvePunchLocation(
       req.body.latitude,
@@ -723,14 +740,18 @@ export const checkOutAttendance = async (req, res) => {
     const saved = await savePhoto(employeeId, today, 'foto_keluar', req.file);
 
     const punchContextOut = derivePunchLocationContext(insideRadius);
-    const [[durationRow]] = await aloraMobilePool.query(
-      `SELECT TIMESTAMPDIFF(SECOND, clock_in, NOW()) AS duration_sec
-       FROM tr_worker_attendance WHERE id = ? LIMIT 1`,
-      [existing.id]
-    );
-    const duration = durationHoursFromSeconds(durationRow?.duration_sec);
-    if (duration.error) {
-      return res.status(400).json({ message: duration.error });
+    let durationHours = null;
+    if (hasClockIn) {
+      const [[durationRow]] = await aloraMobilePool.query(
+        `SELECT TIMESTAMPDIFF(SECOND, clock_in, NOW()) AS duration_sec
+         FROM tr_worker_attendance WHERE id = ? LIMIT 1`,
+        [existing.id]
+      );
+      const duration = durationHoursFromSeconds(durationRow?.duration_sec);
+      if (duration.error) {
+        return res.status(400).json({ message: duration.error });
+      }
+      durationHours = duration.durationHours;
     }
 
     let todoJson = null;
@@ -740,6 +761,24 @@ export const checkOutAttendance = async (req, res) => {
         return res.status(422).json({ message: todoValidated.error });
       }
       todoJson = JSON.stringify(todoValidated.items);
+    }
+
+    if (!existing) {
+      const modeRequestId = approvedRequest?.id ?? null;
+      const [result] = await aloraMobilePool.query(
+        `INSERT INTO tr_worker_attendance (employee_id, attendance_date, attendance_mode, mode_request_id, mode_reason)
+         VALUES (?, ?, ?, ?, ?)`,
+        [employeeId, today, mode, modeRequestId, String(approvedRequest?.reason || '').trim() || null]
+      );
+      existing = { id: result.insertId, mode_request_id: modeRequestId };
+      if (modeRequestId) {
+        await aloraMobilePool.query(
+          `UPDATE tr_attendance_mode_requests
+           SET attendance_id = ?, updated_at = NOW()
+           WHERE id = ? AND employee_id = ?`,
+          [result.insertId, modeRequestId, employeeId]
+        );
+      }
     }
 
     // Gated WFA/WOD (via approved mode request): no second Pending after clock out
@@ -752,6 +791,7 @@ export const checkOutAttendance = async (req, res) => {
     await aloraMobilePool.query(
       `UPDATE tr_worker_attendance
        SET clock_out = NOW(),
+           attendance_mode = ?,
            foto_keluar_path = ?,
            clock_out_latitude = ?,
            clock_out_longitude = ?,
@@ -771,8 +811,8 @@ export const checkOutAttendance = async (req, res) => {
            updated_at = NOW()
        WHERE id = ?`,
       [
-        saved.path, lat, lng, locationName, outsideNote, insideRadius ? 1 : 0, punchContextOut,
-        duration.durationHours, todoJson, approvalStatus, existing.id,
+        mode, saved.path, lat, lng, locationName, outsideNote, insideRadius ? 1 : 0, punchContextOut,
+        durationHours, todoJson, approvalStatus, existing.id,
       ]
     );
     const [[updated]] = await aloraMobilePool.query(

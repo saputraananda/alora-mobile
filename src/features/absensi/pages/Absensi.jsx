@@ -533,7 +533,7 @@ export default function Absensi() {
       setActionError('Ambil foto dari kamera terlebih dahulu.');
       return;
     }
-    if (dayContext?.attendance?.attendance_mode === 'wod') {
+    if ((dayContext?.attendance?.attendance_mode || dayContext?.approved_mode_request?.request_type) === 'wod') {
       setSessionTodoTarget('wod');
       return;
     }
@@ -568,7 +568,7 @@ export default function Absensi() {
 
       if (!file || meta?.latitude == null || meta?.longitude == null) return;
 
-      if (dayContext?.attendance?.attendance_mode === 'wod') {
+      if ((dayContext?.attendance?.attendance_mode || dayContext?.approved_mode_request?.request_type) === 'wod') {
         setSessionTodoTarget('wod');
         return;
       }
@@ -713,8 +713,8 @@ export default function Absensi() {
   };
 
   const isLockedByLeave = Boolean(todayLeave && todayLeave.duration_type === 'full_day');
-  const canCheckIn = selectedIsToday && !selectedRecord?.clockIn && !isLockedByLeave;
-  const canCheckOut = selectedIsToday && selectedRecord?.clockIn && !selectedRecord?.clockOut && !isLockedByLeave;
+  const canCheckIn = selectedIsToday && !selectedRecord?.clockIn && !selectedRecord?.clockOut && !isLockedByLeave;
+  const canCheckOut = selectedIsToday && (selectedRecord?.clockIn || dayContext?.allow_checkout_without_checkin) && !selectedRecord?.clockOut && !isLockedByLeave;
 
   const handleSessionTodoSubmit = ({ todo_items }) => {
     if (sessionTodoTarget === 'wod') {
@@ -727,7 +727,7 @@ export default function Absensi() {
     : (selectedIsToday && liveLocationLabel ? liveLocationLabel : '');
   const keluarLocationText = selectedRecord?.clockOut
     ? (selectedRecord.clockOutLocationName || UNRECORDED_LOCATION_LABEL)
-    : (selectedIsToday && selectedRecord?.clockIn && liveLocationLabel ? liveLocationLabel : '');
+    : (canCheckOut && liveLocationLabel ? liveLocationLabel : '');
 
   return (
     <div className="flex flex-col w-full min-h-screen bg-slate-50 pb-28">
@@ -905,6 +905,11 @@ export default function Absensi() {
                       )}
                       {canCheckOut && (
                         <>
+                          {!selectedRecord?.clockIn && (
+                            <p className="rounded-[16px] border border-amber-200 bg-amber-50 px-3.5 py-3 text-[12px] text-amber-800">
+                              Absen masuk hari ini hilang? Anda tetap bisa absen keluar. Setelah itu absen masuk tidak bisa diisi.
+                            </p>
+                          )}
                           <button
                             type="button"
                             disabled={actionLoading}
